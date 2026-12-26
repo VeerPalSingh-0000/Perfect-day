@@ -68,6 +68,79 @@ service cloud.firestore {
         allow delete: if request.auth.uid == userId &&
                          resource.data.userId == userId;
       }
+
+      // Journals collection (nested under users/{userId})
+      // Users can manage only their own journal entries
+      match /journals/{journalId} {
+        function isValidJournalEntry(data) {
+          return data.keys().hasOnly([
+                   'id',
+                   'userId',
+                   'date',
+                   'title',
+                   'content',
+                   'mood',
+                   'tags',
+                   'prompt',
+                   'isPinned',
+                   'wordCount',
+                   'createdAt',
+                   'updatedAt'
+                 ]) &&
+                 data.keys().hasAll([
+                   'id',
+                   'userId',
+                   'date',
+                   'title',
+                   'content',
+                   'mood',
+                   'tags',
+                   'wordCount',
+                   'createdAt',
+                   'updatedAt'
+                 ]) &&
+                 data.id is string &&
+                 data.id == journalId &&
+                 data.id.size() > 0 &&
+                 data.id.size() <= 128 &&
+                 data.userId is string &&
+                 data.userId == userId &&
+                 data.date is string &&
+                 data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+                 data.title is string &&
+                 data.title.size() <= 300 &&
+                 data.content is string &&
+                 data.content.size() <= 100000 &&
+                 data.mood is string &&
+                 data.mood in ['radiant', 'calm', 'focused', 'reflective', 'grateful', 'drained'] &&
+                 data.tags is list &&
+                 data.tags.size() <= 50 &&
+                 (!('prompt' in data) || (data.prompt is string && data.prompt.size() <= 500)) &&
+                 (!('isPinned' in data) || data.isPinned is bool) &&
+                 data.wordCount is number &&
+                 data.wordCount >= 0 &&
+                 data.wordCount <= 100000 &&
+                 data.createdAt is number &&
+                 data.createdAt >= 0 &&
+                 data.updatedAt is number &&
+                 data.updatedAt >= 0;
+        }
+
+        allow read: if request.auth != null && request.auth.uid == userId;
+        allow create: if request.auth != null &&
+                         request.auth.uid == userId &&
+                         isValidJournalEntry(request.resource.data);
+        allow update: if request.auth != null &&
+                         request.auth.uid == userId &&
+                         resource.data.userId == userId &&
+                         request.resource.data.id == resource.data.id &&
+                         request.resource.data.userId == resource.data.userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         isValidJournalEntry(request.resource.data);
+        allow delete: if request.auth != null &&
+                         request.auth.uid == userId &&
+                         resource.data.userId == userId;
+      }
     }
 
     // ====== FIRESTORE BEST PRACTICES ======

@@ -4,7 +4,7 @@ import {
   getFirestore,
   initializeFirestore,
   Firestore,
-  persistentLocalCache,
+  memoryLocalCache,
 } from "firebase/firestore";
 
 const firebaseConfig = {
@@ -34,15 +34,26 @@ export { app };
 
 export const auth = getAuth(app);
 
-// Initialize Firestore with durable local cache for network resilience
-// This preserves pending writes across reloads and handles offline scenarios
+// Use memoryLocalCache to avoid Firestore 10.14.1 IndexedDB persistence
+// "INTERNAL ASSERTION FAILED: Unexpected state" crashes (app stores already
+// persist state in localStorage via Zustand).
+const globalForFirebase = globalThis as unknown as {
+  __perfectDayFirestore?: Firestore;
+};
+
 let db: Firestore;
-try {
-  db = initializeFirestore(app, {
-    localCache: persistentLocalCache(),
-  });
-} catch {
-  db = getFirestore(app);
+if (globalForFirebase.__perfectDayFirestore) {
+  db = globalForFirebase.__perfectDayFirestore;
+} else {
+  try {
+    db = initializeFirestore(app, {
+      localCache: memoryLocalCache(),
+      experimentalAutoDetectLongPolling: true,
+    });
+  } catch {
+    db = getFirestore(app);
+  }
+  globalForFirebase.__perfectDayFirestore = db;
 }
 
 export { db };

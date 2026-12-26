@@ -87,3 +87,26 @@ export interface LearningTarget {
   currentStreak?: number;
   linkedTrackItIds?: string[]; // TrackIT Folder/Topic IDs for auto-tracking
 }
+
+export type JournalMood =
+  | 'radiant'
+  | 'calm'
+  | 'focused'
+  | 'reflective'
+  | 'grateful'
+  | 'drained';
+
+export interface JournalEntry {
+  id: string;
+  userId: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  content: string;
+  mood: JournalMood;
+  tags: string[];
+  prompt?: string;
+  isPinned?: boolean;
+  wordCount: number;
+  createdAt: number;
+  updatedAt: number;
+}

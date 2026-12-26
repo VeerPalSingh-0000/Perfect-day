@@ -47,17 +47,17 @@ export function calculateDayRating(completionPercentage: number): DayRating {
 export function getRatingDetails(rating: DayRating) {
   switch (rating) {
     case "perfect":
-      return { label: "Perfect Day", emoji: "✨", icon: "auto_awesome", colorClass: "text-white text-glow" };
+      return { label: "Perfect", emoji: "✨", icon: "auto_awesome", colorClass: "text-warning" };
     case "great":
-      return { label: "Great Day", emoji: "🔥", icon: "local_fire_department", colorClass: "text-[#C4C0FF]" };
+      return { label: "Great", emoji: "🔥", icon: "local_fire_department", colorClass: "text-success" };
     case "good":
-      return { label: "Good Day", emoji: "👍", icon: "thumb_up", colorClass: "text-[#7cf6ec]" };
+      return { label: "Good", emoji: "👍", icon: "thumb_up", colorClass: "text-accent" };
     case "okay":
-      return { label: "Okay Day", emoji: "🌤️", icon: "partly_cloudy_day", colorClass: "text-orange-400" };
+      return { label: "Okay", emoji: "🌤️", icon: "partly_cloudy_day", colorClass: "text-info" };
     case "rough":
-      return { label: "Rough Day", emoji: "🌧️", icon: "cloud", colorClass: "text-[#464555]" };
+      return { label: "Started", emoji: "🌱", icon: "eco", colorClass: "text-ink-3" };
     default:
-      return { label: "Planning Phase", emoji: "🌱", icon: "eco", colorClass: "text-[#464555]" };
+      return { label: "Not started", emoji: "○", icon: "radio_button_unchecked", colorClass: "text-ink-3" };
   }
 }
 

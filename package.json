@@ -14,7 +14,7 @@
     "android:open": "npx cap open android",
     "android:sync": "npm run build:android",
     "android:refresh": "npm run android:sync && npx cap open android",
-    "generate:icons": "node generate-app-icons.mjs"
+    "generate:icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^5.4.1",

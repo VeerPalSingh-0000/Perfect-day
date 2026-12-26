@@ -38,6 +38,9 @@ import {
 import { getQuoteOfDay } from "@/lib/quotes";
 import { useAchievementStore } from "@/stores/useAchievementStore";
 import { AchievementCelebration } from "@/components/ui/AchievementCelebration";
+import { DayArc } from "@/components/ui/DayArc";
+import { useToastStore } from "@/components/ui/Toast";
+import Link from "next/link";
 
 const getCategoryBadgeStyles = (category: string) => {
   switch (category?.toLowerCase()) {
@@ -73,6 +76,43 @@ export default function TodayPage() {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [quickAddTitle, setQuickAddTitle] = useState("");
+  const showToast = useToastStore((s) => s.show);
+
+  // Open Add Task modal when navigated from mobile BottomNav center + button
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("new") === "1") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setEditingTask(null);
+      setIsModalOpen(true);
+      window.history.replaceState({}, "", "/today");
+    }
+  }, []);
+
+  const handleQuickAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = quickAddTitle.trim();
+    if (!title || !user) return;
+    setQuickAddTitle("");
+    const newTask: Task = {
+      id: Date.now().toString(36) + Math.random().toString(36).substring(2),
+      userId: user.uid,
+      title,
+      category: "personal",
+      isCompleted: false,
+      isHabit: false,
+      date: todayDateStr,
+      order: tasks.length,
+      createdAt: Date.now(),
+    };
+    addTask(newTask);
+    dbAddTask(newTask).catch((error) => {
+      console.error("Failed to quick-add task:", error);
+      deleteTask(newTask.id);
+    });
+  };
   const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState<{
     taskId: string;
@@ -604,6 +644,19 @@ export default function TodayPage() {
     setDeletingTaskId(task.id);
     deleteTask(task.id);
 
+    showToast({
+      message: `Deleted "${task.title}"`,
+      actionLabel: "Undo",
+      duration: 6000,
+      onAction: () => {
+        addTask(task);
+        dbAddTask(task).catch((err) => {
+          console.error("Failed to restore task:", err);
+          deleteTask(task.id);
+        });
+      },
+    });
+
     try {
       await dbDeleteTask(user.uid, task.id);
     } catch (error) {
@@ -616,154 +669,96 @@ export default function TodayPage() {
 
 
   return (
-    <div className="min-h-screen bg-black text-[#E2E2E2]">
-      <TopAppBar variant="brand" />
+    <div className="min-h-screen bg-bg text-ink">
+      <TopAppBar variant="brand" streak={displayStreak} />
 
-      <main className="mx-auto w-full max-w-4xl md:max-w-6xl px-4 sm:px-6 pt-20 sm:pt-24 md:pt-28 pb-4">
+      <main className="mx-auto w-full max-w-[1180px] px-4 pt-20 sm:px-6 md:pt-24 lg:px-10">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-8 items-start">
-          {/* Left Column: Greeting, Daily Focus, Quote, and Tasks List */}
-          <div className="md:col-span-7 lg:col-span-8 space-y-6 sm:space-y-8 order-1">
+          {/* Left Column: Greeting, Quick Add, Tasks List */}
+          <div className="md:col-span-7 lg:col-span-8 space-y-6 order-1">
             <section className="relative">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                 <div>
-                  <h1 className="mb-1 font-headline text-2xl sm:text-3xl md:text-5xl font-black tracking-tighter text-[#E2E2E2]">
+                  <h1 className="mb-1 font-headline text-2xl sm:text-[28px] font-bold tracking-tight text-ink">
                     {greeting}, {firstName}
                   </h1>
-                  <p className="text-xs sm:text-sm md:text-base font-bold uppercase tracking-[0.2em] text-[#464555]">
+                  <p className="text-[14px] font-medium text-ink-3">
                     {todayDisplay}
                   </p>
                 </div>
               </div>
 
-              {/* 3D. Daily Focus Intention */}
-              <div className="mt-6 sm:mt-8 relative group rounded-xl border border-white/5 bg-[#0C0C0E]/50 p-4 sm:p-5 hover:border-[#C4C0FF]/25 hover:shadow-[0_4px_20px_rgba(196,192,255,0.05)] transition-all duration-300">
-                <div className="flex items-center gap-1.5 mb-1.5 text-[8px] sm:text-[9px] font-black uppercase tracking-[0.2em] text-[#464555] group-focus-within:text-[#C4C0FF] transition-colors">
-                  <span className="material-symbols-outlined text-[10px] sm:text-[12px] font-bold text-[#C4C0FF]/70 group-focus-within:animate-pulse">
+              {/* Daily Focus Intention */}
+              <div className="mt-5 db-card p-4 transition-colors focus-within:border-accent">
+                <div className="flex items-center gap-1.5 mb-1 text-[12px] font-semibold text-ink-3">
+                  <span className="material-symbols-outlined text-[15px] text-accent">
                     target
                   </span>
-                  Focus Intention
+                  Daily intention
                 </div>
                 <input
                   type="text"
                   value={localFocus}
                   onChange={handleFocusChange}
-                  placeholder="Set your daily intention..."
-                  className="w-full bg-transparent border-none p-0 font-headline text-base sm:text-xl font-bold text-white placeholder:text-[#464555] focus:outline-none focus:ring-0"
+                  placeholder="Set your focus for today…"
+                  className="w-full bg-transparent border-none p-0 font-headline text-[16px] sm:text-lg font-semibold text-ink placeholder:text-ink-3 focus:outline-none focus:ring-0"
                 />
               </div>
 
-              {/* 3B. Motivational Quote */}
-              <div className="mt-8 rounded-xl border-l-2 border-l-[#4F44E2] border-t border-t-white/5 border-r border-r-white/5 border-b border-b-white/5 bg-[#0C0C0E]/40 backdrop-blur-md p-4 sm:p-5 relative overflow-hidden hover:border-[#4F44E2]/25 hover:border-l-2 hover:border-l-[#4F44E2] transition-all duration-300 shadow-[0_4px_20px_rgba(0,0,0,0.2)]">
-                <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none text-[#4F44E2]">
-                  <span className="material-symbols-outlined text-3xl">
-                    format_quote
-                  </span>
-                </div>
-                <p className="font-medium text-xs sm:text-sm text-[#8E8D99] italic leading-relaxed pr-8">
-                  &quot;{quote}&quot;
+              {/* Daily Quote */}
+              <div className="mt-4 rounded-xl border border-line border-l-2 border-l-accent bg-surface-1 px-4 py-3.5">
+                <p
+                  className="text-[14px] italic text-ink-2 leading-relaxed"
+                  style={{ fontFamily: "var(--font-editorial), Georgia, serif" }}
+                >
+                  &ldquo;{quote}&rdquo;
                 </p>
               </div>
             </section>
 
-            {/* Stats (Mobile Only) */}
-            <div className="block md:hidden">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* Day Status Card */}
-                <div className="flex flex-col sm:flex-row sm:col-span-2 items-center justify-between rounded-lg border border-[rgba(70,69,85,0.15)] bg-[#0A0A0A] p-4 sm:p-6 gap-4 shadow-[#000000] shadow-[0_10px_30px]">
-                  <div className="flex flex-col gap-1 text-center sm:text-left">
-                    <span className="mb-2 text-2xl sm:text-3xl">
-                      {ratingInfo.emoji}
-                    </span>
-                    <h2 className="font-headline text-lg sm:text-xl font-bold text-[#E2E2E2]">
-                      {ratingInfo.label}
-                    </h2>
-                    <p className="text-xs sm:text-sm font-medium text-[#464555]">
-                      {totalTasks === 0
-                        ? "No tasks scheduled for today"
-                        : `${completedTasks} of ${totalTasks} tasks completed`}
-                    </p>
-                  </div>
-                  <div className="relative flex items-center justify-center shrink-0">
-                    <svg
-                      className="h-16 sm:h-20 w-16 sm:w-20 -rotate-90"
-                      viewBox="0 0 96 96"
-                    >
-                      <circle
-                        className="text-[#141414]"
-                        cx="48"
-                        cy="48"
-                        r="42"
-                        fill="transparent"
-                        stroke="currentColor"
-                        strokeWidth="6"
-                      />
-                      <circle
-                        className={`transition-all duration-1000 ${completionPercentage === 100 ? "text-[#FFFFFF]" : "text-[#C4C0FF]"}`}
-                        cx="48"
-                        cy="48"
-                        r="42"
-                        fill="transparent"
-                        stroke="currentColor"
-                        strokeWidth="6"
-                        strokeDasharray="263.89"
-                        strokeDashoffset={
-                          263.89 - (completionPercentage / 100) * 263.89
-                        }
-                        strokeLinecap="round"
-                      />
-                    </svg>
+            {/* Mobile Day Arc & Quick Stats */}
+            <div className="block md:hidden space-y-3">
+              <div className="db-card p-5 flex flex-col items-center">
+                <DayArc
+                  completed={completedTasks}
+                  total={totalTasks}
+                  rating={rating}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="db-card flex items-center gap-3 p-4">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-warning/12 text-warning shrink-0">
                     <span
-                      className={`absolute font-headline text-sm sm:text-base font-bold ${completionPercentage === 100 ? "text-white text-glow" : "text-[#E2E2E2]"}`}
-                    >
-                      {completionPercentage}%
-                    </span>
-                  </div>
-                </div>
-
-                {/* Streak */}
-                <div className="flex items-center gap-3 sm:gap-4 rounded-lg border border-[rgba(70,69,85,0.15)] bg-linear-to-r from-[#0A0A0A] to-[#111111] p-4 sm:p-5">
-                  <div
-                    className={`flex h-10 sm:h-12 w-10 sm:w-12 items-center justify-center rounded-full border border-[#4F44E2]/20 shrink-0 ${displayStreak > 0 ? "bg-[#4F44E2]/10" : "bg-[#1A1A1A]"}`}
-                  >
-                    <span
-                      className={`material-symbols-outlined text-lg sm:text-xl ${displayStreak > 0 ? "text-[#C4C0FF]" : "text-[#464555]"}`}
+                      className="material-symbols-outlined text-[20px]"
                       style={{ fontVariationSettings: "'FILL' 1" }}
                     >
                       local_fire_department
                     </span>
                   </div>
                   <div className="flex flex-col min-w-0">
-                    <span
-                      className={`font-headline text-2xl sm:text-3xl font-bold tracking-tighter ${displayStreak > 0 ? "text-[#E2E2E2]" : "text-[#464555]"}`}
-                    >
+                    <span className="font-headline text-xl font-bold text-ink tabular-nums">
                       {displayStreak}
                     </span>
-                    <span className="text-[8px] sm:text-[10px] font-bold uppercase tracking-widest text-[#464555]">
-                      Day Streak
+                    <span className="text-[12px] font-medium text-ink-3">
+                      Streak
                     </span>
                   </div>
                 </div>
-
-                {/* Perfect Days */}
-                <div className="flex items-center gap-3 sm:gap-4 rounded-lg border border-[rgba(70,69,85,0.15)] bg-linear-to-r from-[#0A0A0A] to-[#111111] p-4 sm:p-5">
-                  <div
-                    className={`flex h-10 sm:h-12 w-10 sm:w-12 items-center justify-center rounded-full border border-[#7cf6ec]/20 shrink-0 ${displayPerfectDays > 0 ? "bg-[#7cf6ec]/10" : "bg-[#1A1A1A]"}`}
-                  >
+                <div className="db-card flex items-center gap-3 p-4">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-success/12 text-success shrink-0">
                     <span
-                      className={`material-symbols-outlined text-lg sm:text-xl ${displayPerfectDays > 0 ? "text-[#7cf6ec]" : "text-[#464555]"}`}
+                      className="material-symbols-outlined text-[20px]"
                       style={{ fontVariationSettings: "'FILL' 1" }}
                     >
                       star
                     </span>
                   </div>
                   <div className="flex flex-col min-w-0">
-                    <span
-                      className={`font-headline text-2xl sm:text-3xl font-bold tracking-tighter ${displayPerfectDays > 0 ? "text-[#E2E2E2]" : "text-[#464555]"}`}
-                    >
+                    <span className="font-headline text-xl font-bold text-ink tabular-nums">
                       {displayPerfectDays}
                     </span>
-                    <span className="text-[8px] sm:text-[10px] font-bold uppercase tracking-widest text-[#464555]">
-                      Perfect Days
+                    <span className="text-[12px] font-medium text-ink-3">
+                      Perfect
                     </span>
                   </div>
                 </div>
@@ -771,32 +766,57 @@ export default function TodayPage() {
             </div>
 
             {/* Tasks */}
-            <section className="space-y-4 sm:space-y-6">
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-1">
-                <h3 className="font-headline text-lg sm:text-xl font-bold text-[#E2E2E2] self-start">
-                  Tasks
-                </h3>
+            <section className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-headline text-lg font-bold text-ink tabular-nums">
+                  Tasks{" "}
+                  {totalTasks > 0 && (
+                    <span className="text-[14px] font-medium text-ink-3">
+                      ({totalTasks - completedTasks} left)
+                    </span>
+                  )}
+                </h2>
                 <button
                   onClick={() => {
                     setEditingTask(null);
                     setIsModalOpen(true);
                   }}
-                  className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-full border border-[#4F44E2]/45 bg-[#4F44E2]/10 hover:bg-[#4F44E2]/20 px-4 sm:px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold text-[#C4C0FF] hover:text-white shadow-[0_0_15px_rgba(79,68,226,0.15)] hover:shadow-[0_0_25px_rgba(79,68,226,0.35)] transition-all duration-300 active:scale-95"
+                  className="btn-primary !min-h-[40px] !px-4"
                 >
-                  <span className="material-symbols-outlined text-base sm:text-lg">
+                  <span className="material-symbols-outlined text-[18px]">
                     add
                   </span>
-                  <span>New Task</span>
+                  <span>Add task</span>
                 </button>
               </div>
-              <div className="space-y-2 sm:space-y-3">
+
+              {/* Inline Quick Add */}
+              <form onSubmit={handleQuickAdd} className="relative">
+                <input
+                  type="text"
+                  value={quickAddTitle}
+                  onChange={(e) => setQuickAddTitle(e.target.value)}
+                  placeholder="Quick add a task and press Enter…"
+                  className="db-input !pr-20"
+                />
+                {quickAddTitle.trim() && (
+                  <button
+                    type="submit"
+                    className="btn-primary !min-h-[34px] !px-3 text-[13px] absolute right-2 top-1/2 -translate-y-1/2"
+                  >
+                    Add
+                  </button>
+                )}
+              </form>
+
+              <div className="space-y-2">
                 {tasks.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-10 rounded-lg border border-[rgba(70,69,85,0.15)] bg-[#0A0A0A] text-center">
-                    <span className="material-symbols-outlined text-4xl text-[#464555] mb-2">
+                  <div className="db-card flex flex-col items-center justify-center py-10 px-6 text-center">
+                    <span className="material-symbols-outlined text-3xl text-ink-3 mb-2">
                       fact_check
                     </span>
-                    <p className="text-sm font-medium text-[#8E8D99]">
-                      Your day is a blank canvas.
+                    <p className="text-[14px] font-medium text-ink-2">
+                      No tasks yet. Add the one thing that would make today count.
                     </p>
                     <p className="text-xs text-[#464555] mt-1">
                       Add tasks above to start planning.
@@ -937,136 +957,75 @@ export default function TodayPage() {
             </section>
           </div>
 
-          {/* Right Column: Sticky Sidebar (Desktop Only) */}
-          <div className="hidden md:flex md:col-span-5 lg:col-span-4 md:sticky md:top-24 flex-col gap-6 self-start order-2">
-            {/* Day Status Card */}
-            <div className="flex flex-col items-center justify-center rounded-xl border border-white/5 bg-[#0C0C0E]/90 p-6 gap-6 shadow-[0_8px_32px_rgba(0,0,0,0.4)] w-full text-center hover:border-[#4F44E2]/20 transition-all duration-300">
-              <div className="flex flex-col gap-1 items-center">
-                <span className="mb-1 text-3xl drop-shadow-[0_0_8px_rgba(255,255,255,0.2)]">
-                  {ratingInfo.emoji}
-                </span>
-                <h2 className="font-headline text-xl font-bold text-white tracking-wide">
-                  {ratingInfo.label}
-                </h2>
-                <p className="text-xs font-semibold text-[#464555] uppercase tracking-wider">
-                  {totalTasks === 0
-                    ? "No tasks scheduled for today"
-                    : `${completedTasks} of ${totalTasks} tasks completed`}
-                </p>
-              </div>
-              <div className="relative flex items-center justify-center shrink-0">
-                <svg
-                  className="h-24 w-24 -rotate-90"
-                  viewBox="0 0 96 96"
-                >
-                  <circle
-                    className="text-[#141414]"
-                    cx="48"
-                    cy="48"
-                    r="42"
-                    fill="transparent"
-                    stroke="currentColor"
-                    strokeWidth="6"
-                  />
-                  <circle
-                    className={`transition-all duration-1000 ${completionPercentage === 100 ? "text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.8)]" : "text-[#4F44E2] drop-shadow-[0_0_8px_rgba(79,68,226,0.6)]"}`}
-                    cx="48"
-                    cy="48"
-                    r="42"
-                    fill="transparent"
-                    stroke="currentColor"
-                    strokeWidth="6"
-                    strokeDasharray="263.89"
-                    strokeDashoffset={
-                      263.89 - (completionPercentage / 100) * 263.89
-                    }
-                    strokeLinecap="round"
-                  />
-                </svg>
+          {/* Right Column: Sticky Day Arc & Stats (Desktop) */}
+          <div className="hidden md:flex md:col-span-5 lg:col-span-4 md:sticky md:top-24 flex-col gap-4 self-start order-2">
+            {/* Day Arc Card */}
+            <div className="db-card p-6 flex flex-col items-center">
+              <DayArc
+                completed={completedTasks}
+                total={totalTasks}
+                rating={rating}
+              />
+            </div>
+
+            {/* Streak */}
+            <div className="db-card flex items-center gap-4 p-4">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-warning/12 text-warning shrink-0">
                 <span
-                  className={`absolute font-headline text-lg font-bold ${completionPercentage === 100 ? "text-white text-glow" : "text-white"}`}
+                  className="material-symbols-outlined text-[22px]"
+                  style={{ fontVariationSettings: "'FILL' 1" }}
                 >
-                  {completionPercentage}%
+                  local_fire_department
+                </span>
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="font-headline text-2xl font-bold text-ink tabular-nums leading-none">
+                  {displayStreak}
+                </span>
+                <span className="mt-1 text-[13px] font-medium text-ink-3">
+                  Day streak
                 </span>
               </div>
             </div>
 
-            {/* Streak & Perfect Days */}
-            <div className="grid grid-cols-1 gap-4 w-full">
-              {/* Streak */}
-              <div className={cn(
-                "flex items-center gap-4 rounded-xl border p-5 transition-all duration-300",
-                displayStreak > 0
-                  ? "border-white/5 bg-[#0C0C0E]/90 hover:border-orange-500/30 hover:shadow-[0_0_20px_rgba(249,115,22,0.15)]"
-                  : "border-white/5 bg-[#0C0C0E]/90 opacity-60"
-              )}>
-                <div
-                  className={cn(
-                    "flex h-12 w-12 items-center justify-center rounded-full border shrink-0 transition-all duration-300",
-                    displayStreak > 0
-                      ? "border-orange-500/30 bg-orange-500/10 text-orange-500 drop-shadow-[0_0_8px_rgba(249,115,22,0.4)]"
-                      : "border-white/5 bg-[#1A1A1A] text-[#464555]"
-                  )}
+            {/* Perfect Days */}
+            <div className="db-card flex items-center gap-4 p-4">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-success/12 text-success shrink-0">
+                <span
+                  className="material-symbols-outlined text-[22px]"
+                  style={{ fontVariationSettings: "'FILL' 1" }}
                 >
-                  <span
-                    className="material-symbols-outlined text-xl"
-                    style={{ fontVariationSettings: "'FILL' 1" }}
-                  >
-                    local_fire_department
-                  </span>
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <span
-                    className={cn(
-                      "font-headline text-3xl font-bold tracking-tighter leading-none mb-0.5",
-                      displayStreak > 0 ? "text-white text-glow-primary" : "text-[#464555]"
-                    )}
-                  >
-                    {displayStreak}
-                  </span>
-                  <span className="text-[9px] font-black uppercase tracking-widest text-[#464555]">
-                    Day Streak
-                  </span>
-                </div>
+                  star
+                </span>
               </div>
-
-              {/* Perfect Days */}
-              <div className={cn(
-                "flex items-center gap-4 rounded-xl border p-5 transition-all duration-300",
-                displayPerfectDays > 0
-                  ? "border-white/5 bg-[#0C0C0E]/90 hover:border-[#7cf6ec]/30 hover:shadow-[0_0_20px_rgba(124,246,236,0.15)]"
-                  : "border-white/5 bg-[#0C0C0E]/90 opacity-60"
-              )}>
-                <div
-                  className={cn(
-                    "flex h-12 w-12 items-center justify-center rounded-full border shrink-0 transition-all duration-300",
-                    displayPerfectDays > 0
-                      ? "border-[#7cf6ec]/30 bg-[#7cf6ec]/10 text-[#7cf6ec] drop-shadow-[0_0_8px_rgba(124,246,236,0.4)]"
-                      : "border-white/5 bg-[#1A1A1A] text-[#464555]"
-                  )}
-                >
-                  <span
-                    className="material-symbols-outlined text-xl"
-                    style={{ fontVariationSettings: "'FILL' 1" }}
-                  >
-                    star
-                  </span>
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <span
-                    className={cn(
-                      "font-headline text-3xl font-bold tracking-tighter leading-none mb-0.5",
-                      displayPerfectDays > 0 ? "text-white text-glow" : "text-[#464555]"
-                    )}
-                  >
-                    {displayPerfectDays}
-                  </span>
-                  <span className="text-[9px] font-black uppercase tracking-widest text-[#464555]">
-                    Perfect Days
-                  </span>
-                </div>
+              <div className="flex flex-col min-w-0">
+                <span className="font-headline text-2xl font-bold text-ink tabular-nums leading-none">
+                  {displayPerfectDays}
+                </span>
+                <span className="mt-1 text-[13px] font-medium text-ink-3">
+                  Perfect days
+                </span>
               </div>
             </div>
+
+            {/* Reflect nudge */}
+            <Link
+              href="/journal"
+              className="db-card-interactive flex items-center gap-3 p-4"
+            >
+              <span className="material-symbols-outlined text-[20px] text-accent">
+                menu_book
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] font-semibold text-ink">
+                  Reflect on today
+                </p>
+                <p className="text-[12px] text-ink-3">Open your journal</p>
+              </div>
+              <span className="material-symbols-outlined text-[18px] text-ink-3">
+                chevron_right
+              </span>
+            </Link>
           </div>
         </div>
       </main>

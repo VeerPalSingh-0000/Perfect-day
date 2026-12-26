@@ -1,34 +1,33 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 
 export default function GlobalError({
-  error,
   reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
   return (
-    <div className="min-h-screen bg-black flex flex-col items-center justify-center px-6 text-center">
-      <div className="mb-8 flex h-20 w-20 items-center justify-center rounded-full border border-red-500/20 bg-red-500/10">
-        <span className="material-symbols-outlined text-4xl text-red-400">
-          error
-        </span>
+    <div className="min-h-screen bg-bg flex flex-col items-center justify-center px-6 text-center">
+      <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-danger/30 bg-danger/10 text-danger">
+        <span className="material-symbols-outlined text-3xl">error</span>
       </div>
-      <h1 className="font-headline text-2xl sm:text-3xl font-black tracking-tighter text-[#E2E2E2] mb-3">
-        Something Went Wrong
+      <h1 className="font-headline text-2xl font-bold text-ink mb-2">
+        This page didn&apos;t load.
       </h1>
-      <p className="text-xs text-[#8E8D99] max-w-sm mb-8">
-        An unexpected error occurred. Our systems have logged the incident.
-        Please try again.
+      <p className="text-[14px] text-ink-2 max-w-sm mb-7">
+        Something interrupted this view. Try again or return to Today.
       </p>
-      <button
-        onClick={reset}
-        className="rounded-full bg-[#E2E2E2] px-6 py-3 text-xs font-bold text-black uppercase tracking-widest hover:bg-white transition-colors active:scale-95"
-      >
-        Try Again
-      </button>
+      <div className="flex items-center gap-3">
+        <button onClick={reset} className="btn-primary">
+          Try again
+        </button>
+        <Link href="/today" className="btn-secondary">
+          Go to Today
+        </Link>
+      </div>
     </div>
   );
 }

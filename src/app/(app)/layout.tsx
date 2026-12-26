@@ -9,8 +9,10 @@ import { useAuthStore } from "@/stores/useAuthStore";
 import { useDataStore } from "@/stores/useDataStore";
 import { useTrackerStore } from "@/stores/useTrackerStore";
 import { useTargetStore } from "@/stores/useTargetStore";
+import { useJournalStore } from "@/stores/useJournalStore";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { LoadingSkeleton } from "@/components/ui/LoadingSkeleton";
+import { ToastHost } from "@/components/ui/Toast";
 
 // Helper to get today as YYYY-MM-DD
 function getTodayStr() {
@@ -28,6 +30,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const startTrackerSync = useDataStore((s) => s.startTrackerSync);
   const isDataLoaded = useDataStore((s) => s.isDataLoaded);
   const initTargetSync = useTargetStore((s) => s.initSync);
+  const initJournalSync = useJournalStore((s) => s.initSync);
 
   const trackerUser = useTrackerStore((s) => s.trackerUser);
   const isTrackerLinked = useTrackerStore((s) => s.isLinked);
@@ -55,8 +58,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     if (user && !isDataLoaded) {
       fetchAll(user.uid, getTodayStr(), user.email);
       initTargetSync(user.uid);
+      initJournalSync(user.uid);
     }
-  }, [user, isDataLoaded, fetchAll, initTargetSync]);
+  }, [user, isDataLoaded, fetchAll, initTargetSync, initJournalSync]);
 
   // Start Tracker Sync when linked
   useEffect(() => {
@@ -105,11 +109,19 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-screen bg-black w-full">
+    <div className="min-h-dvh w-full bg-bg text-ink md:pl-64">
+      <div className="lv-ambient" aria-hidden="true" />
+      <a href="#main-content" className="skip-link">
+        Skip to content
+      </a>
       <Sidebar />
-      <div className="flex-1 w-full max-w-full relative overflow-x-hidden pb-16 md:pb-0">
+      <div
+        id="main-content"
+        className="relative z-10 w-full min-w-0 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-10"
+      >
         <div className="animate-fade-in">{children}</div>
       </div>
+      <ToastHost />
     </div>
   );
 }

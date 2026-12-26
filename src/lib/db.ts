@@ -18,12 +18,22 @@ import {
   DocumentChange
 } from "firebase/firestore";
 import { db } from "./firebase";
-import { Task, DayRecord, UserProfile, LearningTarget } from "../types";
+import { Task, DayRecord, UserProfile, LearningTarget, JournalEntry } from "../types";
 import { calculateDayRating } from "./utils";
 import { logError, createSafeErrorMessage } from "./errorHandler";
 import { trackerDb } from "./tracker-db";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isFatalFirestoreAssertion(error: unknown): boolean {
+  const msg =
+    error instanceof Error
+      ? error.message
+      : typeof (error as { message?: unknown })?.message === "string"
+        ? (error as { message: string }).message
+        : "";
+  return msg.includes("INTERNAL ASSERTION FAILED");
+}
 
 async function withRetry<T>(
   operation: () => Promise<T>,
@@ -35,6 +45,10 @@ async function withRetry<T>(
       return await operation();
     } catch (error) {
       lastError = error;
+      // Never retry fatal Firestore SDK assertion errors — retrying worsens corruption
+      if (isFatalFirestoreAssertion(error)) {
+        throw error;
+      }
       if (attempt < retries - 1) {
         await sleep(300 * (attempt + 1));
       }
@@ -55,11 +69,32 @@ function createResilientListener<T>(
 ): Unsubscribe {
   let isActive = true;
   let unsubscribe: Unsubscribe | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let errorCount = 0;
   const maxErrors = 8; // Increased max errors for auth delays
 
+  const clearPreviousListener = () => {
+    if (unsubscribe) {
+      try {
+        unsubscribe();
+      } catch (e) {
+        console.error(`Error unsubscribing ${name}:`, e);
+      }
+      unsubscribe = null;
+    }
+  };
+
+  const scheduleRetry = (delayMs: number) => {
+    if (!isActive || retryTimer) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      setupWithErrorHandling();
+    }, delayMs);
+  };
+
   const setupWithErrorHandling = () => {
     if (!isActive) return;
+    clearPreviousListener();
 
     try {
       unsubscribe = setupListener(
@@ -68,13 +103,22 @@ function createResilientListener<T>(
           callback(data);
         },
         (error: any) => {
+          if (isFatalFirestoreAssertion(error)) {
+            console.error(
+              `❌ [${name}] Firestore SDK entered an unexpected state. Reloading the page resets the cache.`,
+              error,
+            );
+            clearPreviousListener();
+            return;
+          }
+
           if (error?.code === "permission-denied") {
             errorCount++;
             console.debug(
               `🔐 [${name}] Permission denied (${errorCount}/${maxErrors}). Retrying in 1s...`,
             );
             if (errorCount < maxErrors && isActive) {
-              setTimeout(setupWithErrorHandling, 1000);
+              scheduleRetry(1000);
             }
             return;
           }
@@ -97,7 +141,7 @@ function createResilientListener<T>(
                 1000 * Math.pow(2, errorCount - 1),
                 10000,
               );
-              setTimeout(setupWithErrorHandling, backoffMs);
+              scheduleRetry(backoffMs);
             }
             return;
           }
@@ -108,9 +152,12 @@ function createResilientListener<T>(
       );
     } catch (error) {
       console.error(`❌ [${name}] Failed to setup listener:`, error);
+      if (isFatalFirestoreAssertion(error)) {
+        return;
+      }
       errorCount++;
       if (errorCount < maxErrors && isActive) {
-        setTimeout(setupWithErrorHandling, 1000 * Math.pow(2, errorCount));
+        scheduleRetry(1000 * Math.pow(2, errorCount));
       }
     }
   };
@@ -119,13 +166,11 @@ function createResilientListener<T>(
 
   return () => {
     isActive = false;
-    if (unsubscribe) {
-      try {
-        unsubscribe();
-      } catch (e) {
-        console.error(`Error unsubscribing ${name}:`, e);
-      }
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
     }
+    clearPreviousListener();
   };
 }
 
@@ -855,6 +900,82 @@ export const removeTargetFromCloud = async (
     console.log("✅ Target removed successfully:", targetId);
   } catch (error) {
     console.error("❌ Failed to remove target:", targetId, error);
+    logError("taskOperation", error, createSafeErrorMessage("taskOperation"));
+    throw error;
+  }
+};
+
+// --- JOURNAL SYNC FUNCTIONS ---
+
+export const listenToJournalEntries = (
+  userId: string,
+  callback: (entries: JournalEntry[]) => void,
+) => {
+  if (!userId) return () => {};
+
+  const journalsRef = collection(db, "users", userId, "journals");
+  return createResilientListener(
+    "Journals",
+    (onSuccess, onError) => onSnapshot(journalsRef, onSuccess, onError),
+    (snapshot: QuerySnapshot<DocumentData>) => {
+      const entries: JournalEntry[] = [];
+      snapshot.forEach((docSnap: DocumentSnapshot<DocumentData>) => {
+        const data = docSnap.data() as JournalEntry;
+        if (data) entries.push(data);
+      });
+      callback(
+        entries.sort((a, b) => {
+          if (Boolean(a.isPinned) !== Boolean(b.isPinned)) {
+            return a.isPinned ? -1 : 1;
+          }
+          return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+        }),
+      );
+    },
+  );
+};
+
+export const saveJournalEntry = async (entry: JournalEntry) => {
+  if (!entry || !entry.userId || !entry.id) {
+    throw new Error("Invalid journal entry data provided");
+  }
+  try {
+    const entryRef = doc(db, "users", entry.userId, "journals", entry.id);
+    await withRetry(() => setDoc(entryRef, entry));
+  } catch (error) {
+    logError("taskOperation", error, createSafeErrorMessage("taskOperation"));
+    throw error;
+  }
+};
+
+export const updateJournalEntryInCloud = async (
+  userId: string,
+  entryId: string,
+  updates: Partial<JournalEntry>,
+) => {
+  if (!userId || !entryId) {
+    throw new Error("userId and entryId are required");
+  }
+  try {
+    const entryRef = doc(db, "users", userId, "journals", entryId);
+    await withRetry(() => updateDoc(entryRef, updates));
+  } catch (error) {
+    logError("taskOperation", error, createSafeErrorMessage("taskOperation"));
+    throw error;
+  }
+};
+
+export const deleteJournalEntryFromCloud = async (
+  userId: string,
+  entryId: string,
+) => {
+  if (!userId || !entryId) {
+    throw new Error("userId and entryId are required");
+  }
+  try {
+    const entryRef = doc(db, "users", userId, "journals", entryId);
+    await withRetry(() => deleteDoc(entryRef));
+  } catch (error) {
     logError("taskOperation", error, createSafeErrorMessage("taskOperation"));
     throw error;
   }

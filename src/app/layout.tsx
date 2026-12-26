@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Plus_Jakarta_Sans, Manrope } from "next/font/google";
+import { Plus_Jakarta_Sans, Manrope, Playfair_Display } from "next/font/google";
 import "./globals.css";
 import ThemeInit from "@/components/ui/ThemeInit";
 import { AuthInitializer } from "@/components/AuthInitializer";
@@ -19,13 +19,22 @@ const manrope = Manrope({
   display: "swap",
 });
 
+const playfairDisplay = Playfair_Display({
+  subsets: ["latin"],
+  style: ["normal", "italic"],
+  weight: ["400", "500", "600"],
+  variable: "--font-editorial",
+  display: "swap",
+});
+
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: dark)", color: "#000000" },
-    { media: "(prefers-color-scheme: light)", color: "#f4f4f6" },
+    { media: "(prefers-color-scheme: light)", color: "#F6F6FA" },
   ],
 };
 
@@ -148,7 +157,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`dark ${plusJakartaSans.variable} ${manrope.variable}`}
+      className={`dark ${plusJakartaSans.variable} ${manrope.variable} ${playfairDisplay.variable}`}
       data-scroll-behavior="smooth"
       suppressHydrationWarning
     >
