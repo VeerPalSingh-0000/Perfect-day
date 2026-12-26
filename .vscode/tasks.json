@@ -7,7 +7,7 @@
       "command": ".\\gradlew.bat",
       "args": ["assembleDebug"],
       "options": {
-        "cwd": "${workspaceFolder}/android"
+        "cwd": "${workspaceFolder}/website/android"
       },
       "group": {
         "kind": "build",
@@ -21,7 +21,7 @@
       "command": ".\\gradlew.bat",
       "args": ["assembleRelease"],
       "options": {
-        "cwd": "${workspaceFolder}/android"
+        "cwd": "${workspaceFolder}/website/android"
       },
       "problemMatcher": []
     },
@@ -31,7 +31,7 @@
       "command": ".\\gradlew.bat",
       "args": ["installDebug"],
       "options": {
-        "cwd": "${workspaceFolder}/android"
+        "cwd": "${workspaceFolder}/website/android"
       },
       "problemMatcher": []
     }
