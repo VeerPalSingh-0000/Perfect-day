@@ -42,6 +42,9 @@ export interface UserProfile {
   email: string;
   photoURL: string;
   createdAt: number;
+  wakeHour?: number;
+  sleepHour?: number;
+  priorityMode?: 'basic' | 'advanced';
 }
 
 export type DayRating = 'perfect' | 'great' | 'good' | 'okay' | 'rough' | 'none';

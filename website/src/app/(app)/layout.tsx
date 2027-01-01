@@ -10,6 +10,7 @@ import { useDataStore } from "@/stores/useDataStore";
 import { useTrackerStore } from "@/stores/useTrackerStore";
 import { useTargetStore } from "@/stores/useTargetStore";
 import { useJournalStore } from "@/stores/useJournalStore";
+import { useSettingsStore } from "@/stores/useSettingsStore";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { LoadingSkeleton } from "@/components/ui/LoadingSkeleton";
 import { ToastHost } from "@/components/ui/Toast";
@@ -31,6 +32,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const isDataLoaded = useDataStore((s) => s.isDataLoaded);
   const initTargetSync = useTargetStore((s) => s.initSync);
   const initJournalSync = useJournalStore((s) => s.initSync);
+  const initSettingsSync = useSettingsStore((s) => s.initSync);
 
   const trackerUser = useTrackerStore((s) => s.trackerUser);
   const isTrackerLinked = useTrackerStore((s) => s.isLinked);
@@ -59,8 +61,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       fetchAll(user.uid, getTodayStr(), user.email);
       initTargetSync(user.uid);
       initJournalSync(user.uid);
+      initSettingsSync(user.uid);
     }
-  }, [user, isDataLoaded, fetchAll, initTargetSync, initJournalSync]);
+  }, [user, isDataLoaded, fetchAll, initTargetSync, initJournalSync, initSettingsSync]);
 
   // Start Tracker Sync when linked
   useEffect(() => {
