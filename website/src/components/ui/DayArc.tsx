@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useId } from "react";
+import React, { useId, useState } from "react";
 import { DayRating } from "@/types";
 import { cn } from "@/lib/utils";
+import { useSettingsStore } from "@/stores/useSettingsStore";
 
 interface DayArcProps {
   completed: number;
@@ -14,8 +15,24 @@ interface DayArcProps {
   empty?: boolean;
   wakeHour?: number;
   sleepHour?: number;
+  editableSchedule?: boolean;
   className?: string;
 }
+
+export function formatHourLabel(hour: number): string {
+  const h = ((hour % 24) + 24) % 24;
+  if (h === 0) return "12 AM";
+  if (h === 12) return "12 PM";
+  return h > 12 ? `${h - 12} PM` : `${h} AM`;
+}
+
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+
+const PRESETS = [
+  { label: "Early", wake: 5, sleep: 22 },
+  { label: "Standard", wake: 6, sleep: 23 },
+  { label: "Night Owl", wake: 9, sleep: 3 },
+];
 
 function getRatingLabel(rating?: DayRating): string {
   switch (rating) {
@@ -42,11 +59,21 @@ export function DayArc({
   size = "lg",
   showSunMarker = true,
   empty = false,
-  wakeHour = 6,
-  sleepHour = 23,
+  wakeHour: wakeProp,
+  sleepHour: sleepProp,
+  editableSchedule = false,
   className,
 }: DayArcProps) {
   const gradId = useId();
+  const [editing, setEditing] = useState(false);
+
+  const storeWake = useSettingsStore((s) => s.wakeHour);
+  const storeSleep = useSettingsStore((s) => s.sleepHour);
+  const setDaySchedule = useSettingsStore((s) => s.setDaySchedule);
+
+  const wakeHour = wakeProp ?? storeWake ?? 6;
+  const sleepHour = sleepProp ?? storeSleep ?? 23;
+
   const percentage =
     empty || total <= 0
       ? 0
@@ -73,16 +100,25 @@ export function DayArc({
   const dashOffset = arcLength * (1 - percentage / 100);
   const pathD = `M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`;
 
-  // Sun marker position based on current time between wakeHour and sleepHour
+  // Overnight-aware sun marker progress (supports Night Owl ranges like 6 AM -> 3 AM)
   const now = new Date();
   const hourFloat = now.getHours() + now.getMinutes() / 60;
-  const dayProgress = Math.max(
-    0,
-    Math.min(1, (hourFloat - wakeHour) / Math.max(1, sleepHour - wakeHour)),
-  );
+  const totalSpan = ((sleepHour - wakeHour + 24) % 24) || 24;
+  const elapsed = (hourFloat - wakeHour + 24) % 24;
+  const dayProgress =
+    elapsed <= totalSpan
+      ? Math.max(0, Math.min(1, elapsed / totalSpan))
+      : elapsed - totalSpan < (24 - totalSpan) / 2
+        ? 1
+        : 0;
+
   const angle = Math.PI * (1 - dayProgress);
   const sunX = cx + r * Math.cos(angle);
   const sunY = cy - r * Math.sin(angle);
+  const timeTooltip = now.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
 
   const label = empty
     ? "Empty day arc"
@@ -134,7 +170,7 @@ export function DayArc({
   }
 
   return (
-    <div className={cn("flex flex-col items-center", className)}>
+    <div className={cn("flex w-full flex-col items-center", className)}>
       <div className="relative w-full max-w-[260px]">
         <svg
           viewBox={`0 0 ${vbW} ${vbH}`}
@@ -184,6 +220,7 @@ export function DayArc({
           {/* Current-time sun marker */}
           {showSunMarker && !empty && (
             <g>
+              <title>{`Current time: ${timeTooltip}`}</title>
               <circle
                 cx={sunX}
                 cy={sunY}
@@ -211,11 +248,81 @@ export function DayArc({
         )}
       </div>
 
-      {/* Wake / Sleep time anchors */}
+      {/* Wake / Sleep time anchors (clickable when editableSchedule is enabled) */}
       {!empty && (
         <div className="mt-1 flex w-full max-w-[260px] items-center justify-between px-3 text-[12px] font-semibold text-ink-3 tabular-nums">
-          <span>{wakeHour} AM</span>
-          <span>{sleepHour > 12 ? `${sleepHour - 12} PM` : `${sleepHour} AM`}</span>
+          <span>{formatHourLabel(wakeHour)}</span>
+          {editableSchedule && (
+            <button
+              type="button"
+              onClick={() => setEditing((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink-3 hover:bg-surface-2 hover:text-lavender transition-colors"
+              title="Customize wake & sleep hours"
+            >
+              <span className="material-symbols-outlined text-[13px]">
+                schedule
+              </span>
+              {editing ? "Done" : "Hours"}
+            </button>
+          )}
+          <span>{formatHourLabel(sleepHour)}</span>
+        </div>
+      )}
+
+      {/* Inline Night Owl / Schedule Editor */}
+      {editableSchedule && editing && (
+        <div className="mt-3 w-full max-w-[260px] rounded-xl border border-line bg-surface-2/80 p-3 space-y-2.5 text-left">
+          <div className="flex flex-wrap gap-1.5">
+            {PRESETS.map((p) => {
+              const active = wakeHour === p.wake && sleepHour === p.sleep;
+              return (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => setDaySchedule(p.wake, p.sleep)}
+                  className={cn(
+                    "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                    active
+                      ? "border-lavender/50 bg-indigo/20 text-ink"
+                      : "border-line bg-bg text-ink-3 hover:text-ink",
+                  )}
+                >
+                  {p.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-ink-3">Start</span>
+              <select
+                value={wakeHour}
+                onChange={(e) => setDaySchedule(Number(e.target.value), sleepHour)}
+                className="rounded-lg border border-line bg-bg px-2 py-1.5 text-[12px] text-ink focus:border-lavender focus:outline-none"
+              >
+                {HOURS.map((h) => (
+                  <option key={h} value={h}>
+                    {formatHourLabel(h)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-ink-3">End</span>
+              <select
+                value={sleepHour}
+                onChange={(e) => setDaySchedule(wakeHour, Number(e.target.value))}
+                className="rounded-lg border border-line bg-bg px-2 py-1.5 text-[12px] text-ink focus:border-lavender focus:outline-none"
+              >
+                {HOURS.map((h) => (
+                  <option key={h} value={h}>
+                    {formatHourLabel(h)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
       )}
     </div>
