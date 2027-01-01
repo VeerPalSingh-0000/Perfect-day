@@ -24,6 +24,7 @@ import {
   updateTask,
   deleteTask as dbDeleteTask,
   saveDayRecord,
+  saveDailyIntention,
 } from "@/lib/db";
 import { deleteField } from "firebase/firestore";
 import { Task, DayRecord } from "@/types";
@@ -137,6 +138,17 @@ export default function TodayPage() {
   const greeting = getTimeBasedGreeting();
   const quote = getQuoteOfDay();
   const [localFocus, setLocalFocus] = useState(todayFocus);
+  const [isEditingFocus, setIsEditingFocus] = useState(false);
+  const [prevCloudFocus, setPrevCloudFocus] = useState(todayFocus);
+  const focusSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Sync incoming daily intention from other devices when not actively typing
+  if (todayFocus !== prevCloudFocus) {
+    setPrevCloudFocus(todayFocus);
+    if (!isEditingFocus) {
+      setLocalFocus(todayFocus);
+    }
+  }
 
   // Ref to always have latest tasks in the FocusFlow background listener without dependency loops
   const tasksRef = useRef(tasks);
@@ -300,9 +312,27 @@ export default function TodayPage() {
     localFocus,
   ]);
 
-  const handleFocusChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setLocalFocus(e.target.value);
-    setTodayFocus(e.target.value);
+  const focusTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Auto-resize daily intention textarea so long text wraps cleanly on all devices
+  useEffect(() => {
+    const el = focusTextareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [localFocus]);
+
+  const handleFocusChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const val = e.target.value;
+    setLocalFocus(val);
+    setTodayFocus(val);
+    if (!user) return;
+    if (focusSaveTimerRef.current) clearTimeout(focusSaveTimerRef.current);
+    focusSaveTimerRef.current = setTimeout(() => {
+      saveDailyIntention(user.uid, todayDateStr, val).catch((error) => {
+        console.error("Failed to sync daily intention:", error);
+      });
+    }, 500);
   };
 
   const handleSubmitTask = async (
@@ -672,10 +702,10 @@ export default function TodayPage() {
     <div className="min-h-screen bg-bg text-ink">
       <TopAppBar variant="brand" streak={displayStreak} />
 
-      <main className="mx-auto w-full max-w-[1180px] px-4 pt-20 sm:px-6 md:pt-24 lg:px-10">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-8 items-start">
+      <main className="mx-auto w-full max-w-[1180px] px-4 pt-20 sm:px-6 md:pt-24 lg:px-8 overflow-x-hidden">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 lg:gap-6 items-start">
           {/* Left Column: Greeting, Quick Add, Tasks List */}
-          <div className="md:col-span-7 lg:col-span-8 space-y-6 order-1">
+          <div className="min-w-0 md:col-span-7 lg:col-span-8 space-y-5 order-1">
             <section className="relative">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                 <div>
@@ -696,12 +726,26 @@ export default function TodayPage() {
                   </span>
                   Daily intention
                 </div>
-                <input
-                  type="text"
+                <textarea
+                  ref={focusTextareaRef}
+                  rows={1}
                   value={localFocus}
                   onChange={handleFocusChange}
+                  onFocus={() => setIsEditingFocus(true)}
+                  onBlur={() => {
+                    setIsEditingFocus(false);
+                    if (user) {
+                      if (focusSaveTimerRef.current) {
+                        clearTimeout(focusSaveTimerRef.current);
+                        focusSaveTimerRef.current = null;
+                      }
+                      saveDailyIntention(user.uid, todayDateStr, localFocus).catch(
+                        () => {},
+                      );
+                    }
+                  }}
                   placeholder="Set your focus for today…"
-                  className="w-full bg-transparent border-none p-0 font-headline text-[16px] sm:text-lg font-semibold text-ink placeholder:text-ink-3 focus:outline-none focus:ring-0"
+                  className="w-full resize-none overflow-hidden bg-transparent border-none p-0 font-headline text-[16px] sm:text-lg font-semibold leading-snug text-ink placeholder:text-ink-3 focus:outline-none focus:ring-0 break-words"
                 />
               </div>
 
@@ -827,18 +871,18 @@ export default function TodayPage() {
                     axis="y"
                     values={tasks}
                     onReorder={reorderTasks}
-                    className="space-y-2 sm:space-y-3"
+                    className="space-y-1.5"
                   >
-                    {tasks.map((task) => (
+                    {tasks.map((task, idx) => (
                       <Reorder.Item
                         key={task.id}
                         value={task}
                         className={cn(
-                          "group w-full flex items-center gap-3 sm:gap-4 rounded-xl border border-white/5 bg-[#0C0C0E]/90 p-3.5 sm:p-4 text-left transition-all duration-300 hover:bg-[#111115] hover:border-[#4F44E2]/30 hover:shadow-[0_4px_25px_rgba(79,68,226,0.12)]",
-                          task.isCompleted ? "opacity-45 bg-[#07070a]" : ""
+                          "group w-full min-w-0 flex items-center gap-2.5 rounded-xl border border-line bg-card px-3 py-2 text-left transition-colors hover:bg-surface-2 hover:border-lavender/30",
+                          task.isCompleted ? "opacity-45" : ""
                         )}
                         whileDrag={{
-                          scale: 1.02,
+                          scale: 1.01,
                           boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
                           zIndex: 10,
                         }}
@@ -851,101 +895,101 @@ export default function TodayPage() {
                         }
                       >
                         <div
-                          className={`touch-none flex items-center opacity-30 active:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all duration-300 cursor-grab active:cursor-grabbing text-[#464555] shrink-0 ${dragEnabledTaskId === task.id ? "opacity-100 text-[#4F44E2]" : ""}`}
+                          className={`touch-none flex items-center opacity-40 active:opacity-100 sm:opacity-30 sm:group-hover:opacity-100 transition-opacity cursor-grab active:cursor-grabbing text-ink-3 shrink-0 ${dragEnabledTaskId === task.id ? "opacity-100 text-lavender" : ""}`}
                           onPointerDown={() => handleDragHoldStart(task.id)}
                           onPointerUp={handleDragHoldEnd}
                           onPointerLeave={handleDragHoldEnd}
                         >
-                          <span className="material-symbols-outlined text-[20px]">
+                          <span className="material-symbols-outlined text-[18px]">
                             drag_indicator
                           </span>
                         </div>
 
+                        <span className="hidden sm:inline-block w-4 text-center text-[11px] font-semibold text-ink-3 tabular-nums shrink-0">
+                          {idx + 1}
+                        </span>
+
                         <button
                           onClick={() => handleToggleTask(task)}
                           className={cn(
-                            "flex h-5 sm:h-6 w-5 sm:w-6 items-center justify-center rounded-full border shrink-0 transition-all duration-300",
+                            "flex h-5 w-5 items-center justify-center rounded-full border shrink-0 transition-colors",
                             task.isCompleted
-                              ? "border-[#4F44E2] bg-[#4F44E2]/15 text-[#C4C0FF] shadow-[0_0_10px_rgba(79,68,226,0.4)]"
-                              : "border-[#464555]/30 bg-transparent hover:border-[#4F44E2]/50 hover:bg-[#4F44E2]/5 text-[#464555]/50 hover:text-[#C4C0FF]"
+                              ? "border-indigo bg-indigo/20 text-lavender"
+                              : "border-line-strong bg-transparent hover:border-lavender text-transparent"
                           )}
+                          aria-label={task.isCompleted ? "Mark incomplete" : "Mark complete"}
                         >
-                          {task.isCompleted ? (
-                            <span className="material-symbols-outlined text-xs sm:text-sm font-black">
+                          {task.isCompleted && (
+                            <span className="material-symbols-outlined text-[13px] font-bold">
                               done
                             </span>
-                          ) : (
-                            <div className="h-1.5 w-1.5 rounded-full bg-[#464555]/60 transition-all duration-300 group-hover:bg-[#4F44E2]/80 group-hover:scale-125" />
                           )}
                         </button>
+
                         <div
-                          className="grow min-w-0 flex flex-col md:flex-row md:items-center md:justify-between gap-1.5 md:gap-3 cursor-pointer"
+                          className="grow min-w-0 flex items-center justify-between gap-2 cursor-pointer"
                           onClick={() => handleToggleTask(task)}
                         >
-                          <div className="flex items-start gap-2 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0">
                             {priorityMode === "advanced" && (
                               <span
-                                className="shrink-0 mt-[4px]"
+                                className={cn(
+                                  "w-2 h-2 rounded-full shrink-0",
+                                  task.priority === "critical" ? "bg-red-500" :
+                                  task.priority === "high" ? "bg-orange-500" :
+                                  task.priority === "low" ? "bg-blue-500" :
+                                  "bg-yellow-500"
+                                )}
                                 title={`${task.priority || "medium"} priority`}
-                              >
-                                <span className={cn(
-                                  "w-2.5 h-2.5 rounded-full inline-block shrink-0",
-                                  task.priority === "critical" ? "bg-red-500 shadow-[0_0_8px_#ef4444]" :
-                                  task.priority === "high" ? "bg-orange-500 shadow-[0_0_8px_#f97316]" :
-                                  task.priority === "low" ? "bg-blue-500 shadow-[0_0_8px_#3b82f6]" :
-                                  "bg-yellow-500 shadow-[0_0_8px_#eab308]"
-                                )} />
-                              </span>
+                              />
                             )}
                             <p
-                              className={`font-medium text-sm transition-all wrap-break-word min-w-0 leading-tight ${task.isCompleted ? "text-[#8E8D99] line-through decoration-[#464555]/40" : "text-[#E2E2E2]"}`}
+                              className={`font-medium text-[14px] truncate ${task.isCompleted ? "text-ink-3 line-through" : "text-ink"}`}
                             >
                               {task.title}
                             </p>
                           </div>
-                          
-                          {/* Badges row displayed cleanly under the title on mobile, and right next to the title on desktop */}
-                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5 md:mt-0 md:shrink-0">
+
+                          <div className="hidden sm:flex items-center gap-1 shrink-0">
                             {task.isHabit && (
-                              <span className="rounded border border-[#4F44E2]/25 bg-[#4F44E2]/10 px-1.5 py-0.5 text-[7px] sm:text-[9px] font-bold uppercase tracking-widest text-[#C4C0FF] shrink-0">
+                              <span className="rounded-md border border-indigo/30 bg-indigo/10 px-1.5 py-0.5 text-[10px] font-semibold text-lavender shrink-0">
                                 Habit
                               </span>
                             )}
                             <span className={cn(
-                              "rounded border px-1.5 py-0.5 text-[7px] sm:text-[9px] font-bold uppercase tracking-widest shrink-0 transition-colors duration-300",
+                              "rounded-md border px-1.5 py-0.5 text-[10px] font-semibold capitalize shrink-0",
                               getCategoryBadgeStyles(task.category)
                             )}>
                               {task.category}
                             </span>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1 sm:gap-2 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-all ml-1 sm:ml-2">
+
+                        <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
                               setEditingTask(task);
                               setIsModalOpen(true);
                             }}
-                            className="p-1.5 sm:p-2 rounded-lg text-[#464555] hover:text-[#4F44E2] hover:bg-[#4F44E2]/10 active:scale-95 shrink-0 transition-colors"
+                            className="p-1.5 rounded-lg text-ink-3 hover:text-lavender hover:bg-indigo/10 active:scale-95 transition-colors"
                             aria-label={`Edit task: ${task.title}`}
                           >
-                            <span className="material-symbols-outlined text-[18px] sm:text-[20px]">
+                            <span className="material-symbols-outlined text-[16px]">
                               edit
                             </span>
                           </button>
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (confirm(`Are you sure you want to delete "${task.title}"?`)) {
-                                handleDeleteTask(task);
-                              }
+                              handleDeleteTask(task);
                             }}
                             disabled={deletingTaskId === task.id}
-                            className="p-1.5 sm:p-2 rounded-lg text-[#464555] hover:text-red-400 hover:bg-red-400/10 active:scale-95 shrink-0 transition-colors"
+                            className="p-1.5 rounded-lg text-ink-3 hover:text-danger hover:bg-danger/10 active:scale-95 transition-colors"
                             aria-label={`Delete task: ${task.title}`}
                           >
-                            <span className="material-symbols-outlined text-[18px] sm:text-[20px]">
-                              {deletingTaskId === task.id ? 'hourglass_empty' : 'delete'}
+                            <span className="material-symbols-outlined text-[16px]">
+                              {deletingTaskId === task.id ? "hourglass_empty" : "delete"}
                             </span>
                           </button>
                         </div>
@@ -958,7 +1002,7 @@ export default function TodayPage() {
           </div>
 
           {/* Right Column: Sticky Day Arc & Stats (Desktop) */}
-          <div className="hidden md:flex md:col-span-5 lg:col-span-4 md:sticky md:top-24 flex-col gap-4 self-start order-2">
+          <div className="hidden min-w-0 md:flex md:col-span-5 lg:col-span-4 md:sticky md:top-24 flex-col gap-4 self-start order-2">
             {/* Day Arc Card */}
             <div className="db-card p-6 flex flex-col items-center">
               <DayArc

@@ -364,10 +364,74 @@ export const saveDayRecord = async (record: DayRecord) => {
   }
   try {
     const recordRef = doc(db, "users", record.userId, "dayRecords", record.id);
-    await withRetry(() => setDoc(recordRef, record));
+    await withRetry(() => setDoc(recordRef, record, { merge: true }));
   } catch (error) {
     logError("taskOperation", error, createSafeErrorMessage("taskOperation"));
     throw error;
+  }
+};
+
+// Save only the daily intention (focusWord) immediately with merge so it syncs
+// across all devices even when there are 0 tasks or while tasks change.
+export const saveDailyIntention = async (
+  userId: string,
+  date: string,
+  focusWord: string,
+) => {
+  if (!userId || !date) return;
+  try {
+    const recordId = `${userId}_${date}`;
+    const recordRef = doc(db, "users", userId, "dayRecords", recordId);
+    await withRetry(() =>
+      setDoc(
+        recordRef,
+        {
+          id: recordId,
+          userId,
+          date,
+          focusWord,
+          updatedAt: Date.now(),
+        },
+        { merge: true },
+      ),
+    );
+  } catch (error) {
+    logError("taskOperation", error, createSafeErrorMessage("taskOperation"));
+    throw error;
+  }
+};
+
+// Persist the user's preferred sequential habit order on their profile doc
+// so every future day seeds habits in the exact order they were dragged.
+export const saveHabitOrder = async (
+  userId: string,
+  habitOrder: Record<string, number>,
+) => {
+  if (!userId) return;
+  try {
+    const userRef = doc(db, "users", userId);
+    await withRetry(() => setDoc(userRef, { habitOrder }, { merge: true }));
+  } catch (error) {
+    console.warn("Could not save habitOrder:", error);
+  }
+};
+
+export const getHabitOrder = async (
+  userId: string,
+): Promise<Record<string, number>> => {
+  if (!userId) return {};
+  try {
+    const userRef = doc(db, "users", userId);
+    const snap = await getDoc(userRef);
+    if (snap.exists()) {
+      const data = snap.data();
+      if (data?.habitOrder && typeof data.habitOrder === "object") {
+        return data.habitOrder as Record<string, number>;
+      }
+    }
+    return {};
+  } catch {
+    return {};
   }
 };
 

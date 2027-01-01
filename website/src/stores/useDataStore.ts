@@ -12,6 +12,8 @@ import {
   listenToTrackItSessions,
   updateTask as dbUpdateTask,
   reorderTasks as dbReorderTasks,
+  saveHabitOrder,
+  getHabitOrder,
 } from "@/lib/db";
 
 export const isHabitValidForDate = (habit: Task, dateStr: string) => {
@@ -77,6 +79,10 @@ interface DataState {
   startTrackerSync: (userId: string, trackerUid: string) => void;
 }
 
+// Module-level debounce timer so dragging rapidly never spams Firestore
+// or lets an earlier intermediate drag write overwrite the final drop order.
+let reorderTimer: ReturnType<typeof setTimeout> | null = null;
+
 export const useDataStore = create<DataState>()(
   persist(
     (set, get) => ({
@@ -109,17 +115,36 @@ export const useDataStore = create<DataState>()(
       setTodayFocus: (word) => set({ todayFocus: word }),
 
       reorderTasks: (reorderedTasks) => {
-        set({ tasks: reorderedTasks });
-        const userId = reorderedTasks[0]?.userId;
-        if (userId) {
-          const taskOrders = reorderedTasks.map((t, index) => ({
+        const normalized = reorderedTasks.map((t, index) => ({
+          ...t,
+          order: index,
+        }));
+        set({ tasks: normalized });
+
+        const userId = normalized[0]?.userId;
+        if (!userId) return;
+
+        if (reorderTimer) clearTimeout(reorderTimer);
+        reorderTimer = setTimeout(() => {
+          const taskOrders = normalized.map((t, index) => ({
             id: t.id,
             order: index,
           }));
           dbReorderTasks(userId, taskOrders).catch((error) =>
             console.error("Failed to reorder tasks in db", error),
           );
-        }
+
+          // Persist canonical habit order so all future days inherit this sequence
+          const habitOrder: Record<string, number> = {};
+          normalized.forEach((t, index) => {
+            if (t.isHabit) {
+              habitOrder[`${t.title}__${t.category}`] = index;
+            }
+          });
+          if (Object.keys(habitOrder).length > 0) {
+            saveHabitOrder(userId, habitOrder).catch(() => {});
+          }
+        }, 300);
       },
 
       reset: () => {
@@ -183,21 +208,34 @@ export const useDataStore = create<DataState>()(
                 .catch(() => {});
             }
 
-            // Background: Seed habits only after initial cache load
-            getHabitTasks(userId)
-              .then((habits) => {
+            // Background: Seed habits in the user's saved sequential order
+            Promise.all([getHabitTasks(userId), getHabitOrder(userId)])
+              .then(([habits, habitOrder]) => {
                 const currentTasks = get().tasks;
                 const existingTitles = new Set(
                   currentTasks.map((t) => `${t.title}__${t.category}`),
                 );
-                const newHabits = habits.filter(
-                  (h) =>
-                    !h.isPaused &&
-                    !existingTitles.has(`${h.title}__${h.category}`) &&
-                    isHabitValidForDate(h, todayDateStr),
-                );
+                const newHabits = habits
+                  .filter(
+                    (h) =>
+                      !h.isPaused &&
+                      !existingTitles.has(`${h.title}__${h.category}`) &&
+                      isHabitValidForDate(h, todayDateStr),
+                  )
+                  .sort((a, b) => {
+                    const keyA = `${a.title}__${a.category}`;
+                    const keyB = `${b.title}__${b.category}`;
+                    const orderA =
+                      habitOrder[keyA] ?? (typeof a.order === "number" ? a.order : 9999);
+                    const orderB =
+                      habitOrder[keyB] ?? (typeof b.order === "number" ? b.order : 9999);
+                    return orderA - orderB;
+                  });
                 if (newHabits.length > 0) {
                   const newTasks: Task[] = newHabits.map((habit, i) => {
+                    const key = `${habit.title}__${habit.category}`;
+                    const preferredOrder =
+                      habitOrder[key] ?? currentTasks.length + i;
                     const task: Task = {
                       id:
                         Date.now().toString(36) +
@@ -209,11 +247,9 @@ export const useDataStore = create<DataState>()(
                       isCompleted: false,
                       isHabit: true,
                       date: todayDateStr,
-                      order: currentTasks.length + i,
+                      order: preferredOrder,
                       createdAt: Date.now(),
                     };
-                    // Copy ALL habit-specific fields explicitly.
-                    // Previously used truthiness checks which could miss valid values.
                     if (habit.frequency) task.frequency = habit.frequency;
                     if (habit.priority) task.priority = habit.priority;
                     if (habit.targetTime !== undefined && habit.targetTime !== null) {
@@ -224,14 +260,6 @@ export const useDataStore = create<DataState>()(
                     }
                     return task;
                   });
-                  console.log(
-                    `[Habit Seed] Seeding ${newTasks.length} habits for ${todayDateStr}:`,
-                    newTasks.map((t) => ({
-                      title: t.title,
-                      targetTime: t.targetTime,
-                      linkedTrackItIds: t.linkedTrackItIds,
-                    })),
-                  );
                   newTasks.forEach((t) => dbAddTask(t).catch(() => {}));
                 }
               })
@@ -263,9 +291,14 @@ export const useDataStore = create<DataState>()(
           },
         );
 
-        // 2. Listen to records (returns instantly from local IndexedDB cache)
+        // 2. Listen to records and sync today's daily intention across devices
         const nextUnsubRecords = listenToDayRecords(userId, (records) => {
-          set({ records });
+          const todayRecord = records.find((r) => r.date === todayDateStr);
+          if (todayRecord && typeof todayRecord.focusWord === "string") {
+            set({ records, todayFocus: todayRecord.focusWord });
+          } else {
+            set({ records });
+          }
           recordsLoaded = true;
           checkLoaded();
         });

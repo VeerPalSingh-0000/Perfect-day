@@ -196,7 +196,7 @@ export default function HistoryPage() {
   return (
     <div className="min-h-screen bg-black text-[#E2E2E2]">
       <TopAppBar variant="brand" />
-      <main className="mx-auto w-full max-w-3xl md:max-w-6xl px-4 sm:px-6 pt-20 sm:pt-24 md:pt-28 pb-4">
+      <main className="mx-auto w-full max-w-[1180px] px-4 pt-20 sm:px-6 md:pt-24 lg:px-8 overflow-x-hidden">
         <div className="mb-6 sm:mb-10">
           <h2 className="font-['Plus_Jakarta_Sans'] text-2xl sm:text-3xl font-bold tracking-tighter text-[#E2E2E2]">
             History
@@ -207,59 +207,138 @@ export default function HistoryPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-8 items-start">
-          {/* Left Column: Month Selector */}
-          <div className="md:col-span-4 lg:col-span-3 md:sticky md:top-24">
-            {/* Mobile Month Selector (Horizontal Scroll) */}
-            <div className="no-scrollbar flex gap-2 overflow-x-auto pb-2 md:hidden mb-6">
-              {availableMonths.map((m) => {
-                const isActive =
-                  m.month === selectedMonth && m.year === selectedYear;
-                return (
-                  <button
-                    key={`${m.year}-${m.month}`}
-                    onClick={() => {
-                      setSelectedMonth(m.month);
-                      setSelectedYear(m.year);
-                    }}
-                    className={`rounded-full px-3 sm:px-6 py-2 sm:py-2.5 text-[10px] sm:text-xs uppercase tracking-widest shrink-0 transition-colors ${isActive ? "bg-white font-black text-black shadow-[0_0_15px_rgba(255,255,255,0.1)]" : "border border-[#464555]/30 font-bold text-[#464555] hover:border-white/20"}`}
-                  >
-                    {m.label}
-                  </button>
-                );
-              })}
-            </div>
+          {/* Left Column: Crisp Year Switcher + Month Grid */}
+          <div className="min-w-0 md:col-span-4 lg:col-span-3 md:sticky md:top-24">
+            {(() => {
+              const years = Array.from(
+                new Set(availableMonths.map((m) => m.year)),
+              ).sort((a, b) => b - a);
+              const yearMonths = availableMonths.filter(
+                (m) => m.year === selectedYear,
+              );
+              const currentYearIdx = years.indexOf(selectedYear);
+              const handleStepYear = (dir: -1 | 1) => {
+                // years is sorted desc: dir=-1 goes to older year (higher idx), dir=1 goes newer (lower idx)
+                const nextIdx = currentYearIdx - dir;
+                if (nextIdx >= 0 && nextIdx < years.length) {
+                  const nextYear = years[nextIdx];
+                  setSelectedYear(nextYear);
+                  const firstInYear = availableMonths.find(
+                    (m) => m.year === nextYear,
+                  );
+                  if (firstInYear) setSelectedMonth(firstInYear.month);
+                }
+              };
 
-            {/* Desktop Month Selector (Vertical List of Cards) */}
-            <div className="hidden md:flex flex-col gap-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-[#464555] mb-2 px-1">
-                Select Journey Period
-              </span>
-              {availableMonths.map((m) => {
-                const isActive =
-                  m.month === selectedMonth && m.year === selectedYear;
-                return (
-                  <button
-                    key={`${m.year}-${m.month}`}
-                    onClick={() => {
-                      setSelectedMonth(m.month);
-                      setSelectedYear(m.year);
-                    }}
-                    className={`flex items-center justify-between rounded-xl px-4 py-3 text-xs uppercase tracking-widest transition-all text-left ${isActive ? "bg-white font-black text-black shadow-[0_0_15px_rgba(255,255,255,0.1)]" : "border border-[#464555]/15 font-bold text-[#8E8D99] hover:bg-white/5"}`}
-                  >
-                    <span>{m.label} {m.year}</span>
-                    {isActive && (
-                      <span className="material-symbols-outlined text-sm text-black">
-                        arrow_forward_ios
-                      </span>
+              return (
+                <>
+                  {/* Mobile: Compact Year + Month Row */}
+                  <div className="mb-5 space-y-2.5 md:hidden">
+                    {years.length > 1 && (
+                      <div className="flex items-center gap-2">
+                        {years.map((y) => (
+                          <button
+                            key={y}
+                            onClick={() => {
+                              setSelectedYear(y);
+                              const firstInYear = availableMonths.find(
+                                (m) => m.year === y,
+                              );
+                              if (firstInYear) setSelectedMonth(firstInYear.month);
+                            }}
+                            className={`rounded-full px-3.5 py-1 text-xs font-bold transition-colors ${
+                              y === selectedYear
+                                ? "bg-indigo/20 text-lavender border border-lavender/40"
+                                : "border border-line text-ink-3"
+                            }`}
+                          >
+                            {y}
+                          </button>
+                        ))}
+                      </div>
                     )}
-                  </button>
-                );
-              })}
-            </div>
+                    <div className="flex gap-1.5 overflow-x-auto pb-1">
+                      {yearMonths.map((m) => {
+                        const isActive =
+                          m.month === selectedMonth && m.year === selectedYear;
+                        return (
+                          <button
+                            key={`${m.year}-${m.month}`}
+                            onClick={() => {
+                              setSelectedMonth(m.month);
+                              setSelectedYear(m.year);
+                            }}
+                            className={`rounded-full px-3.5 py-1.5 text-xs shrink-0 transition-colors ${
+                              isActive
+                                ? "bg-[var(--cta-bg)] font-bold text-[var(--cta-fg)] shadow-[var(--cta-glow)]"
+                                : "border border-line font-semibold text-ink-3 hover:text-ink"
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Desktop: Compact Year Stepper + 3-col Month Grid */}
+                  <div className="hidden md:block glass-card p-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <button
+                        onClick={() => handleStepYear(-1)}
+                        disabled={currentYearIdx >= years.length - 1}
+                        aria-label="Previous year"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">
+                          chevron_left
+                        </span>
+                      </button>
+                      <span className="font-headline text-sm font-bold text-ink tabular-nums">
+                        {selectedYear}
+                      </span>
+                      <button
+                        onClick={() => handleStepYear(1)}
+                        disabled={currentYearIdx <= 0}
+                        aria-label="Next year"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-2 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">
+                          chevron_right
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {yearMonths.map((m) => {
+                        const isActive =
+                          m.month === selectedMonth && m.year === selectedYear;
+                        return (
+                          <button
+                            key={`${m.year}-${m.month}`}
+                            onClick={() => {
+                              setSelectedMonth(m.month);
+                              setSelectedYear(m.year);
+                            }}
+                            className={`rounded-xl py-2.5 px-2 text-xs font-semibold transition-all text-center ${
+                              isActive
+                                ? "bg-[var(--cta-bg)] font-bold text-[var(--cta-fg)] shadow-[var(--cta-glow)]"
+                                : "border border-line bg-surface-2/40 text-ink-2 hover:bg-surface-2 hover:text-ink"
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           {/* Right Column: Daily Performance Logs */}
-          <div className="md:col-span-8 lg:col-span-9 flex flex-col gap-4 w-full">
+          <div className="min-w-0 md:col-span-8 lg:col-span-9 flex flex-col gap-3 w-full">
             {filteredRecords.length === 0 && (
               <div className="p-8 text-center text-[#464555] font-medium text-sm border border-[#464555]/15 rounded-xl bg-[#0E0E0E]">
                 No data recorded for this month.
