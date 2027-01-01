@@ -21,8 +21,7 @@ const manrope = Manrope({
 
 const playfairDisplay = Playfair_Display({
   subsets: ["latin"],
-  style: ["normal", "italic"],
-  weight: ["400", "500", "600"],
+  style: ["italic"],
   variable: "--font-editorial",
   display: "swap",
 });
