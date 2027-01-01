@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 interface DayArcProps {
   completed: number;
   total: number;
+  percentage?: number;
   rating?: DayRating;
   size?: "lg" | "sm";
   showSunMarker?: boolean;
@@ -36,6 +37,7 @@ function getRatingLabel(rating?: DayRating): string {
 export function DayArc({
   completed,
   total,
+  percentage: percentageProp,
   rating,
   size = "lg",
   showSunMarker = true,
@@ -46,7 +48,17 @@ export function DayArc({
 }: DayArcProps) {
   const gradId = useId();
   const percentage =
-    empty || total <= 0 ? 0 : Math.min(100, Math.round((completed / total) * 100));
+    empty || total <= 0
+      ? 0
+      : Math.min(
+          100,
+          Math.max(
+            0,
+            typeof percentageProp === "number"
+              ? Math.round(percentageProp)
+              : Math.round((completed / total) * 100),
+          ),
+        );
   const isPerfect = !empty && total > 0 && percentage >= 100;
 
   // Semicircle geometry (top arc from left to right)

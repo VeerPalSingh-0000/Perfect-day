@@ -294,11 +294,13 @@ export const useDataStore = create<DataState>()(
         // 2. Listen to records and sync today's daily intention across devices
         const nextUnsubRecords = listenToDayRecords(userId, (records) => {
           const todayRecord = records.find((r) => r.date === todayDateStr);
-          if (todayRecord && typeof todayRecord.focusWord === "string") {
-            set({ records, todayFocus: todayRecord.focusWord });
-          } else {
-            set({ records });
-          }
+          set({
+            records,
+            todayFocus:
+              todayRecord && typeof todayRecord.focusWord === "string"
+                ? todayRecord.focusWord
+                : "",
+          });
           recordsLoaded = true;
           checkLoaded();
         });

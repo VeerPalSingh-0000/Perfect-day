@@ -282,35 +282,33 @@ export default function TodayPage() {
 
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
-      const record: DayRecord = {
-        id: `${user.uid}_${todayDateStr}`,
-        userId: user.uid,
-        date: todayDateStr,
-        totalTasks,
-        completedTasks,
-        completionPercentage,
-        rating: calculateDayRating(completionPercentage),
-        tasks,
-        createdAt: Date.now(),
-        focusWord: localFocus,
-      };
-      saveDayRecord(record).catch((error) => {
-        console.error("Failed to save day record:", error);
-      });
-    }, 2000);
+        const record: DayRecord = {
+          id: `${user.uid}_${todayDateStr}`,
+          userId: user.uid,
+          date: todayDateStr,
+          totalTasks,
+          completedTasks,
+          completionPercentage,
+          rating: calculateDayRating(completionPercentage),
+          tasks,
+          createdAt: Date.now(),
+        };
+        saveDayRecord(record).catch((error) => {
+          console.error("Failed to save day record:", error);
+        });
+      }, 2000);
 
-    return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    };
-  }, [
-    tasks,
-    user,
-    todayDateStr,
-    totalTasks,
-    completedTasks,
-    completionPercentage,
-    localFocus,
-  ]);
+      return () => {
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      };
+    }, [
+      tasks,
+      user,
+      todayDateStr,
+      totalTasks,
+      completedTasks,
+      completionPercentage,
+    ]);
 
   const focusTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -766,6 +764,7 @@ export default function TodayPage() {
                 <DayArc
                   completed={completedTasks}
                   total={totalTasks}
+                  percentage={completionPercentage}
                   rating={rating}
                 />
               </div>
@@ -1008,6 +1007,7 @@ export default function TodayPage() {
               <DayArc
                 completed={completedTasks}
                 total={totalTasks}
+                percentage={completionPercentage}
                 rating={rating}
               />
             </div>
